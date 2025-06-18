@@ -1,4 +1,5 @@
 import 'dart:async' show Future;
+import 'dart:convert';
 import 'dart:js_interop' as js;
 import 'dart:js_interop_unsafe';
 
@@ -31,13 +32,13 @@ class WebViewXController extends ChangeNotifier
     required String initialContent,
     required SourceType initialSourceType,
     required bool ignoreAllGestures,
-  })  : _ignoreAllGesturesNotifier = ValueNotifier(ignoreAllGestures),
-        _history = HistoryStack<WebViewContent>(
-          initialEntry: WebViewContent(
-            source: initialContent,
-            sourceType: initialSourceType,
-          ),
-        );
+  }) : _ignoreAllGesturesNotifier = ValueNotifier(ignoreAllGestures),
+       _history = HistoryStack<WebViewContent>(
+         initialEntry: WebViewContent(
+           source: initialContent,
+           sourceType: initialSourceType,
+         ),
+       );
 
   /// Boolean getter which reveals if the gestures are ignored right now
   @override
@@ -124,11 +125,30 @@ class WebViewXController extends ChangeNotifier
   /// print(resultFromJs); // prints "This is a test"
   /// ```
   @override
-  Future<dynamic> callJsMethod(
-    String name,
-    List<dynamic> params,
-  ) {
-    final result = connector.callMethod(name.toJS, params.toJSBox);
+  Future<dynamic> callJsMethod(String name, List<dynamic> params) {
+    final jsParams = <js.JSAny>[];
+
+    // Convert all parameters to JS types
+    for (var param in params) {
+      if (param is String) {
+        jsParams.add(param.toJS);
+      } else if (param is num) {
+        jsParams.add(param.toJS);
+      } else if (param is bool) {
+        jsParams.add(param.toJS);
+      } else if (param is Map || param is List) {
+        // Convert Dart collections to JS using proper serialization
+        jsParams.add(jsonEncode(param).toJS);
+      } else if (param == null) {
+        jsParams.add('null'.toJS);
+      } else {
+        // Convert complex objects to JSON-serializable form
+        jsParams.add(jsonEncode(param).toJS);
+      }
+    }
+
+    // Use callMethodVarArgs for consistent parameter passing
+    final result = connector.callMethodVarArgs(name.toJS, jsParams);
     return Future<dynamic>.value(result);
   }
 
@@ -144,10 +164,8 @@ class WebViewXController extends ChangeNotifier
     String rawJavascript, {
     bool inGlobalContext = false,
   }) {
-    final result = (inGlobalContext ? js.globalContext : connector).callMethod(
-      'eval'.toJS,
-      [rawJavascript].toJSBox,
-    );
+    final context = inGlobalContext ? js.globalContext : connector;
+    final result = context.callMethod('eval'.toJS, rawJavascript.toJS);
     return Future<dynamic>.value(result);
   }
 
